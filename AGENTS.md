@@ -57,7 +57,7 @@ Redis is single-threaded. Blocking commands degrade cluster throughput and trigg
    - For collection inspections (`HSCAN`, `SSCAN`, `ZSCAN`), always paginate with cursors. Do not use unbound `HGETALL` or `SMEMBERS`.
 2. **Cluster Cross-Slot Safety**:
    - Redis Clusters reject multi-key commands if keys belong to different hash slots (`CROSSSLOT Keys in request don't hash to the same slot`).
-   - In `bulk_unlink_keys` or cluster queries, partition keys by primary master node (`target_nodes=node`) before executing.
+   - In `bulk_unlink_keys` or cluster multi-key commands, partition keys by hash slot using `key_slot()`; a single multi-key command may only contain same-slot keys.
 3. **Concurrency Limiting**:
    - Keyspace scanning and memory profiling must throttle concurrent requests using `asyncio.Semaphore(25)` and yield to the event loop (`asyncio.sleep(0)`) during large scans.
 4. **Client Self-Identification**:

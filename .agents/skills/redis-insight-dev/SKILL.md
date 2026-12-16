@@ -80,7 +80,7 @@ async def scan_worker(node, cursor, pattern, count):
 ### B. Deleting Keys
 - Always use `UNLINK` instead of `DEL`.
 - On Redis Clusters, never issue multi-key commands across keys that may map to different hash slots.
-- Group keys by their primary master node and issue `UNLINK` per node (`target_nodes=node`).
+- Partition keys by hash slot using `key_slot()`; a single multi-key command may only contain same-slot keys.
 
 ### C. Enforcing Read-Only Mode
 - Mutating FastAPI router functions must declare the `require_write_permission` dependency:
