@@ -167,17 +167,29 @@ def test_bulk_delete_execute_prod_confirmation_required():
         assert "requires typing 'prod'" in resp.json()["detail"].lower()
 
 
-def test_bulk_delete_execute_cluster_unlinks_per_node():
+def test_bulk_delete_execute_cluster_unlinks_by_slot():
+    from redis.asyncio.cluster import key_slot
+
     mock_cluster = MagicMock(spec=RedisCluster)
     node1 = MagicMock(name="node1")
     node1.name = "10.0.0.1:7000"
     mock_cluster.get_primaries.return_value = [node1]
 
+    # Keys returned by SCAN on the same node:
+    # - "cache:a" and "cache:b" hash to different slots
+    # - "cache:{grp}:1" and "cache:{grp}:2" share the {grp} hash tag -> same slot
+    scanned_keys = ["cache:a", "cache:b", "cache:{grp}:1", "cache:{grp}:2"]
+    assert key_slot(b"cache:a") != key_slot(b"cache:b")
+    assert key_slot(b"cache:{grp}:1") == key_slot(b"cache:{grp}:2")
+
     async def mock_scan(cursor=0, match=None, count=None, target_nodes=None, **_):
-        return 0, ["cache:a", "cache:b"]
+        return 0, scanned_keys
 
     mock_cluster.scan = AsyncMock(side_effect=mock_scan)
-    mock_cluster.execute_command = AsyncMock(return_value=2)
+    mock_cluster.unlink = AsyncMock(side_effect=lambda *keys: len(keys))
+    mock_cluster.execute_command = AsyncMock(
+        side_effect=AssertionError("execute_command UNLINK must not be used with mixed-slot keys")
+    )
 
     with patch.object(redis_manager, "get_client", AsyncMock(return_value=mock_cluster)), \
          patch.object(redis_manager, "_conn_infos", {"test-id": {"name": "Test Cluster", "env": "PROD"}}), \
@@ -185,20 +197,47 @@ def test_bulk_delete_execute_cluster_unlinks_per_node():
 
         resp = client.post("/api/keys/bulk-delete", json={
             "pattern": "cache:*",
-            "expected_count": 2,
-            "confirmed_count": 2,
+            "expected_count": 4,
+            "confirmed_count": 4,
             "confirmed_env": "PROD"
         })
         assert resp.status_code == 200
         data = resp.json()
         assert data["success"] is True
-        assert data["deleted_count"] == 2
-        assert data["per_node_deleted"]["10.0.0.1:7000"] == 2
+        assert data["deleted_count"] == 4
+        assert data["per_node_deleted"]["10.0.0.1:7000"] == 4
 
-        # Verify execute_command UNLINK was called with target_nodes=node1
-        mock_cluster.execute_command.assert_awaited_with(
-            "UNLINK", "cache:a", "cache:b", target_nodes=node1
+        mock_cluster.execute_command.assert_not_called()
+
+        expected_groups = redis_manager._group_keys_by_slot(scanned_keys)
+        assert mock_cluster.unlink.await_count == len(expected_groups)
+
+        unlinked_keys = []
+        for call in mock_cluster.unlink.await_args_list:
+            call_keys = list(call.args)
+            assert call_keys
+            assert not call.kwargs  # No target_nodes needed for same-slot routing
+            slots = {key_slot(k.encode("utf-8")) for k in call_keys}
+            assert len(slots) == 1, f"UNLINK called with mixed-slot keys: {call_keys}"
+            unlinked_keys.extend(call_keys)
+
+        assert sorted(unlinked_keys) == sorted(scanned_keys)
+
+
+def test_lua_benchmark_cluster_rejects_cross_slot_keys():
+    mock_cluster = MagicMock(spec=RedisCluster)
+    with patch.object(redis_manager, "get_client", AsyncMock(return_value=mock_cluster)):
+        resp = client.post(
+            "/api/benchmark/lua",
+            json={
+                "script": "return redis.call('GET', KEYS[1])",
+                "keys": ["alpha", "beta"],
+                "args": [],
+                "mode": "profile",
+            },
         )
+    assert resp.status_code == 400
+    assert "crossslot" in resp.json()["detail"].lower()
 
 
 # ==========================================

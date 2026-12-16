@@ -295,9 +295,7 @@ class BenchmarkManager:
             cleaned_count = len(created_keys)
             if created_keys:
                 try:
-                    # Unlink in batches of 100
-                    for chunk in [created_keys[i : i + 100] for i in range(0, len(created_keys), 100)]:
-                        await client.unlink(*chunk)
+                    await redis_manager._unlink_keys_safe(client, created_keys, chunk_size=100)
                 except Exception as e:
                     logger.warning(f"Benchmark cleanup unlink failed: {e}")
 
@@ -345,6 +343,13 @@ class BenchmarkManager:
 
         if not script or not script.strip():
             raise HTTPException(status_code=400, detail="Lua script body cannot be empty")
+
+        if isinstance(client, RedisCluster) and len(keys) > 1:
+            if len(redis_manager._group_keys_by_slot(keys)) > 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail="CROSSSLOT: All KEYS passed to a Lua script on Redis Cluster must hash to the same slot (use matching {hash_tag} braces).",
+                )
 
         clean_script = script.strip()
 

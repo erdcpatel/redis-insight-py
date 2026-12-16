@@ -5,7 +5,7 @@ import time
 from typing import Optional, Dict, Any, List, Tuple
 import redis.asyncio as aioredis
 from redis.asyncio.client import Pipeline
-from redis.asyncio.cluster import RedisCluster, ClusterNode
+from redis.asyncio.cluster import RedisCluster, ClusterNode, key_slot
 
 from app.logger import logger
 from app.db import get_active_connection, set_active_connection, get_connection
@@ -1146,7 +1146,6 @@ class RedisManager:
         node_name = None
         if isinstance(client, RedisCluster):
             try:
-                from redis.cluster import key_slot
                 slot = key_slot(key_name.encode("utf-8"))
             except Exception:
                 try:
@@ -2722,6 +2721,35 @@ class RedisManager:
             sample_keys=sample_keys
         )
 
+    @staticmethod
+    def _group_keys_by_slot(keys: List[Any]) -> Dict[int, List[Any]]:
+        """Partition keys by Redis Cluster hash slot using CRC16 (respects {...} hash tags)."""
+        slot_groups: Dict[int, List[Any]] = {}
+        for key in keys:
+            key_bytes = key if isinstance(key, bytes) else str(key).encode("utf-8")
+            slot = key_slot(key_bytes)
+            slot_groups.setdefault(slot, []).append(key)
+        return slot_groups
+
+    @staticmethod
+    async def _unlink_keys_safe(client: Any, keys: List[Any], chunk_size: int = 100) -> None:
+        """
+        Issue non-blocking UNLINK safely across standalone and Redis Cluster clients.
+        On Redis Cluster, keys are partitioned by hash slot so a single UNLINK command
+        never spans multiple slots (avoiding CROSSSLOT errors).
+        """
+        if not keys:
+            return
+        if isinstance(client, RedisCluster):
+            for slot_group in RedisManager._group_keys_by_slot(keys).values():
+                for chunk_start in range(0, len(slot_group), chunk_size):
+                    sub_chunk = slot_group[chunk_start:chunk_start + chunk_size]
+                    await client.unlink(*sub_chunk)
+        else:
+            for chunk_start in range(0, len(keys), chunk_size):
+                sub_chunk = keys[chunk_start:chunk_start + chunk_size]
+                await client.unlink(*sub_chunk)
+
     async def bulk_delete_execute(
         self,
         pattern: str,
@@ -2732,7 +2760,7 @@ class RedisManager:
         conn_id: Optional[str] = None
     ) -> BulkDeleteExecuteResponse:
         """
-        Execute non-blocking bulk deletion with UNLINK in batches per node.
+        Execute non-blocking bulk deletion with slot-safe UNLINK batches.
         Requires exact confirmed count, and typing 'PROD' for PROD connections.
         """
         client = await self.get_client(conn_id)
@@ -2778,9 +2806,7 @@ class RedisManager:
                         keys_to_unlink = [k for k, t in zip(batch, types) if str(t).lower() == type_filter.lower()]
 
                     if keys_to_unlink:
-                        for chunk_start in range(0, len(keys_to_unlink), 100):
-                            sub_chunk = keys_to_unlink[chunk_start:chunk_start + 100]
-                            await client.execute_command("UNLINK", *sub_chunk, target_nodes=node)
+                        await self._unlink_keys_safe(client, keys_to_unlink, chunk_size=100)
                         node_deleted += len(keys_to_unlink)
 
                     if cursor == 0:
@@ -2801,9 +2827,7 @@ class RedisManager:
                     keys_to_unlink = [k for k, t in zip(batch, types) if str(t).lower() == type_filter.lower()]
 
                 if keys_to_unlink:
-                    for chunk_start in range(0, len(keys_to_unlink), 100):
-                        sub_chunk = keys_to_unlink[chunk_start:chunk_start + 100]
-                        await client.unlink(*sub_chunk)
+                    await self._unlink_keys_safe(client, keys_to_unlink, chunk_size=100)
                     total_deleted += len(keys_to_unlink)
 
                 if cursor == 0:
