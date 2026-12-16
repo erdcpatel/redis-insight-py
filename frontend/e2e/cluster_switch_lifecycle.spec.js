@@ -201,7 +201,7 @@ test.describe('Cluster Switch Lifecycle & State Isolation', () => {
     // 1. Keys Browser with active connection in top bar
     await page.goto('/');
     await expect(page.locator('#topConnContainer')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('#topConnContainer')).toContainText('127.0.0.1');
+    await expect(page.locator('#topConnContainer')).toContainText(/(127\.0\.0\.1|localhost):6379/);
     await page.screenshot({ path: `${snapDir}/01_keys_browser.png` });
 
     // 2. Benchmark Studio
