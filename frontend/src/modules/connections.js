@@ -102,8 +102,12 @@ export async function loadConnections() {
       fetch("/api/connections"),
       fetch("/api/connections/limit")
     ]);
+    if (!connRes.ok) {
+      const errData = await connRes.json().catch(() => ({}));
+      throw new Error(errData.detail || `Failed to load connections (${connRes.status})`);
+    }
     const connections = await connRes.json();
-    state.cachedConnections = connections || [];
+    state.cachedConnections = Array.isArray(connections) ? connections : [];
 
     if (state.selectedConnectionId) {
       const match = state.cachedConnections.find(c => c.id === state.selectedConnectionId);

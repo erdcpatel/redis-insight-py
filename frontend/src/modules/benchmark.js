@@ -265,6 +265,7 @@ export function switchBenchmarkTab(tabName) {
 
 export async function runLatencyProbe() {
   if (isBenchmarkRunning) return;
+  const targetConnId = state.selectedConnectionId;
   const btn = document.getElementById("btnRunProbe");
   const resultsContainer = document.getElementById("benchmarkProbeResults");
   const countSelect = document.getElementById("selProbeCount");
@@ -297,8 +298,10 @@ export async function runLatencyProbe() {
       throw new Error(errData.detail || "Probe failed");
     }
     const data = await res.json();
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
     renderProbeResults(data);
   } catch (err) {
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
     if (resultsContainer) {
       resultsContainer.innerHTML = `
         <div style="padding: 1.5rem; text-align: center; color: var(--accent-danger);">
@@ -361,6 +364,7 @@ export function renderProbeResults(data) {
 
 export async function runCommandBenchmark() {
   if (isBenchmarkRunning) return;
+  const targetConnId = state.selectedConnectionId;
   const btn = document.getElementById("btnRunCommandBench");
   const resultsContainer = document.getElementById("benchmarkCommandResults");
   const preset = document.getElementById("selCommandPreset")?.value || "read";
@@ -397,8 +401,10 @@ export async function runCommandBenchmark() {
       throw new Error(errData.detail || "Benchmark failed");
     }
     const data = await res.json();
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
     renderCommandResults(data);
   } catch (err) {
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
     if (resultsContainer) {
       resultsContainer.innerHTML = `
         <div style="padding: 1.5rem; text-align: center; color: var(--accent-danger);">
@@ -461,6 +467,7 @@ export function renderCommandResults(data) {
 
 export async function runLuaBenchmark() {
   if (isBenchmarkRunning) return;
+  const targetConnId = state.selectedConnectionId;
   const btn = document.getElementById("btnRunLuaBench");
   const resultsContainer = document.getElementById("benchmarkLuaResults");
   const script = document.getElementById("txtLuaScript")?.value || "";
@@ -504,8 +511,10 @@ export async function runLuaBenchmark() {
       throw new Error(errData.detail || "Lua benchmark failed");
     }
     const data = await res.json();
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
     renderLuaResults(data);
   } catch (err) {
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
     if (resultsContainer) {
       resultsContainer.innerHTML = `
         <div style="padding: 1.5rem; text-align: center; color: var(--accent-danger);">
@@ -591,6 +600,7 @@ export function renderLuaResults(data) {
 
 export async function runClusterMatrix() {
   if (isBenchmarkRunning) return;
+  const targetConnId = state.selectedConnectionId;
   const btn = document.getElementById("btnRunClusterMatrix");
   const resultsContainer = document.getElementById("benchmarkClusterResults");
 
@@ -617,8 +627,10 @@ export async function runClusterMatrix() {
       throw new Error(errData.detail || "Cluster matrix failed");
     }
     const data = await res.json();
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
     renderClusterMatrixResults(data);
   } catch (err) {
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
     if (resultsContainer) {
       resultsContainer.innerHTML = `
         <div style="padding: 1.5rem; text-align: center; color: var(--accent-danger);">

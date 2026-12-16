@@ -209,11 +209,13 @@ export function connectLivePubSub() {
     };
 
     ws.onclose = () => {
+      if (pubsubState.ws !== ws) return;
       pubsubState.isConnected = false;
       updateWsStatus("disconnected");
     };
 
     ws.onerror = (err) => {
+      if (pubsubState.ws !== ws) return;
       console.error("PubSub WebSocket error:", err);
       pubsubState.isConnected = false;
       updateWsStatus("disconnected");
@@ -301,6 +303,9 @@ function handleIncomingWsMessage(payload) {
     };
 
     if (pubsubState.isPaused) {
+      if (pubsubState.pausedQueue.length >= MAX_BUFFER_SIZE) {
+        pubsubState.pausedQueue.shift();
+      }
       pubsubState.pausedQueue.push(msgObj);
       updatePauseButtonBadge();
     } else {
@@ -483,7 +488,7 @@ function renderMessagesList() {
           </div>
 
           <div class="pubsub-message-actions">
-            <span class="pubsub-time-tag" title="${msg.timestamp}">
+            <span class="pubsub-time-tag" title="${escapeHtml(msg.timestamp)}">
               ${timeFormatted} <span class="pubsub-rel-time">(${relativeTime})</span>
             </span>
             <button type="button" class="btn-copy-inline btn-copy-pubsub-msg" data-copy="${escapeHtml(typeof msg.data === 'string' ? msg.data : JSON.stringify(msg.data))}" title="Copy Message Payload">
@@ -535,7 +540,7 @@ async function submitPublishMessage() {
     return;
   }
 
-  if (state.isReadOnly) {
+  if (state.lastStatus?.read_only) {
     showToast("Application or cluster is in Read-Only mode. Publishing is disabled.", "warning");
     return;
   }

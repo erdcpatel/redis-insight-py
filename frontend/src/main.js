@@ -968,7 +968,7 @@ function renderAppShell() {
     </div>
 
     <!-- Cluster Configuration & Connect Modal (Dialog) -->
-    <div class="modal-backdrop" id="clusterConfigModal">
+    <div class="modal-backdrop" id="clusterConfigModal" role="dialog" aria-modal="true">
       <div class="config-modal-card">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 0.6rem; min-width: 0;">
@@ -989,7 +989,7 @@ function renderAppShell() {
     </div>
 
     <!-- Connection Modal (Dialog) -->
-    <div class="modal-backdrop" id="connectionModal">
+    <div class="modal-backdrop" id="connectionModal" role="dialog" aria-modal="true">
       <div class="modal-card">
         <div class="modal-header">
           <h3 class="modal-title" id="connectionModalTitle">
@@ -1119,7 +1119,7 @@ function renderAppShell() {
     </div>
 
     <!-- Phase 2: Key Inspector Detail Modal (Dialog) -->
-    <div class="modal-backdrop" id="keyDetailModal">
+    <div class="modal-backdrop" id="keyDetailModal" role="dialog" aria-modal="true" aria-labelledby="detailKeyTitle">
       <div class="detail-modal-card">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 0.6rem; min-width: 0;">
@@ -1150,7 +1150,7 @@ function renderAppShell() {
     </div>
 
     <!-- Safe Delete Confirmation Modal (Dialog) -->
-    <div class="modal-backdrop" id="deleteKeyConfirmModal">
+    <div class="modal-backdrop" id="deleteKeyConfirmModal" role="dialog" aria-modal="true">
       <div class="danger-confirm-card">
         <div class="danger-header">
           <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 700;">
@@ -1187,7 +1187,7 @@ function renderAppShell() {
     </div>
 
     <!-- Keyspace by Node Modal (Dialog) -->
-    <div class="modal-backdrop" id="keyspaceNodesModal">
+    <div class="modal-backdrop" id="keyspaceNodesModal" role="dialog" aria-modal="true">
       <div class="clients-modal-card" style="max-width: 820px;">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 0.6rem;">
@@ -1216,7 +1216,7 @@ function renderAppShell() {
     </div>
 
     <!-- Export Keys Modal (Dialog) -->
-    <div class="modal-backdrop" id="exportKeysModal">
+    <div class="modal-backdrop" id="exportKeysModal" role="dialog" aria-modal="true">
       <div class="config-modal-card" style="max-width: 480px;">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 0.6rem;">
@@ -1289,7 +1289,7 @@ function renderAppShell() {
     </div>
 
     <!-- Export Slowlog Modal (Dialog) -->
-    <div class="modal-backdrop" id="exportSlowlogModal">
+    <div class="modal-backdrop" id="exportSlowlogModal" role="dialog" aria-modal="true">
       <div class="config-modal-card" style="max-width: 480px;">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 0.6rem;">
@@ -1362,7 +1362,7 @@ function renderAppShell() {
     </div>
 
     <!-- Slowlog Command Zoom & Detailed Inspector Modal -->
-    <div class="modal-backdrop" id="slowlogDetailModal">
+    <div class="modal-backdrop" id="slowlogDetailModal" role="dialog" aria-modal="true">
       <div class="config-modal-card slowlog-detail-card">
         <div class="modal-header" style="flex-shrink: 0;">
           <div style="display: flex; align-items: center; gap: 0.65rem;">
@@ -1396,7 +1396,7 @@ function renderAppShell() {
     </div>
 
     <!-- Namespace & Key Hygiene Studio Modal (Phase 3) -->
-    <div class="modal-backdrop" id="namespaceModal" style="display: none;">
+    <div class="modal-backdrop" id="namespaceModal" style="display: none;" role="dialog" aria-modal="true">
       <div class="config-modal-card" style="max-width: 820px; border-top: 3px solid #a78bfa;">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 0.6rem;">
@@ -1513,7 +1513,7 @@ function renderAppShell() {
     </div>
 
     <!-- Bulk Delete Modal (Dialog) -->
-    <div class="modal-backdrop" id="bulkDeleteModal">
+    <div class="modal-backdrop" id="bulkDeleteModal" role="dialog" aria-modal="true">
       <div class="config-modal-card" style="max-width: 520px; border-top: 3px solid var(--accent-danger);">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 0.6rem;">
@@ -1593,7 +1593,7 @@ function renderAppShell() {
     </div>
 
     <!-- Deep Cluster Scan Safety Confirmation Modal -->
-    <div class="modal-backdrop" id="deepScanSafetyModal">
+    <div class="modal-backdrop" id="deepScanSafetyModal" role="dialog" aria-modal="true">
       <div class="config-modal-card" style="max-width: 500px;">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 0.6rem;">
@@ -1638,12 +1638,15 @@ function renderAppShell() {
 
 // Periodic Health Status & Vitals Polling
 export async function refreshStatus() {
+  const targetConnId = state.selectedConnectionId;
   const connContainer = document.getElementById("topConnContainer");
   const vitalsContainer = document.getElementById("topVitalsContainer");
 
   try {
     const res = await fetch("/api/status");
+    if (!res.ok) return;
     const s = await res.json();
+    if (targetConnId && state.selectedConnectionId !== targetConnId) return;
 
     if (s.connected) {
       const activeConn = state.cachedConnections.find(c => c.is_selected) || state.cachedConnections.find(c => c.id === s.connection_id) || state.cachedConnections.find(c => c.is_connected);
@@ -1848,6 +1851,9 @@ function setupGlobalEventListeners() {
       const dialogModal = document.querySelector(".modal-backdrop:not(.ws-dashboard-pane).active");
       if (dialogModal) {
         dialogModal.classList.remove("active");
+        if (dialogModal.id === "namespaceModal") {
+          dialogModal.style.display = "none";
+        }
         return;
       }
       // 2. If no dialog modal is active and currently on analytical tab, return to keys tab

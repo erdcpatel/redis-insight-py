@@ -59,6 +59,7 @@ export function showConfirmDialog({
     const handleKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         cleanup(false);
       } else if (e.key === "Enter") {
         e.preventDefault();
@@ -150,6 +151,7 @@ export function showPromptDialog({
     const handleKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         cleanup(null);
       } else if (e.key === "Enter") {
         e.preventDefault();
@@ -226,6 +228,7 @@ export function showAddHashFieldDialog(keyName) {
     const handleKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         cleanup(null);
       }
     };

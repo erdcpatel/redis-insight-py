@@ -237,10 +237,10 @@ class BenchmarkManager:
             raise HTTPException(status_code=400, detail="No active Redis connection")
 
         is_ro = redis_manager.is_conn_read_only(conn_id)
-        if is_ro and preset in ["write", "structures"]:
+        if is_ro and preset in ["write", "structures", "balanced"]:
             raise HTTPException(
                 status_code=403,
-                detail="Write benchmarks are disabled on this instance (Read-Only Mode / PROD lock). Use the 'read' preset to evaluate read latency safely.",
+                detail="Write and balanced benchmarks are disabled on this instance (Read-Only Mode / PROD lock). Use the 'read' preset to evaluate read latency safely.",
             )
 
         run_id = uuid.uuid4().hex[:8]
@@ -253,8 +253,8 @@ class BenchmarkManager:
         overall_start = time.perf_counter()
 
         try:
-            # Pre-seed sample keys if running read workload
-            if preset in ["read", "balanced"]:
+            # Pre-seed sample keys if running read/balanced workload on writable connection
+            if preset in ["read", "balanced"] and not is_ro:
                 seed_count = min(100, requests)
                 for i in range(seed_count):
                     k = f"{key_prefix}:seed:{i}"
@@ -273,13 +273,14 @@ class BenchmarkManager:
                     worker_keys.append(k)
 
                     t0 = time.perf_counter()
-                    if pipeline > 1 and not is_cluster:
-                        pipe = client.pipeline()
-                        for _ in range(pipeline):
-                            self._append_pipeline_cmd(pipe, preset, k, created_keys)
-                        await pipe.execute()
-                    else:
-                        await self._execute_preset_cmd(client, preset, k, created_keys)
+                    async with sem:
+                        if pipeline > 1 and not is_cluster:
+                            pipe = client.pipeline()
+                            for _ in range(pipeline):
+                                self._append_pipeline_cmd(pipe, preset, k, created_keys)
+                            await pipe.execute()
+                        else:
+                            await self._execute_preset_cmd(client, preset, k, created_keys)
                     t1 = time.perf_counter()
                     latencies_ms.append((t1 - t0) * 1000.0)
                 return worker_keys
@@ -340,6 +341,12 @@ class BenchmarkManager:
         client = await redis_manager.get_client(conn_id)
         if not client:
             raise HTTPException(status_code=400, detail="No active Redis connection")
+
+        if redis_manager.is_conn_read_only(conn_id):
+            raise HTTPException(
+                status_code=403,
+                detail="Lua script execution is disabled in Read-Only Mode / PROD.",
+            )
 
         if not script or not script.strip():
             raise HTTPException(status_code=400, detail="Lua script body cannot be empty")
@@ -512,7 +519,7 @@ return {{__ri_result, __ri_elapsed_us}}
         # Get topology for slot count info
         slot_map = {}
         try:
-            topo = await redis_manager.get_topology()
+            topo = await redis_manager.get_topology(conn_id=conn_id)
             for n in topo.nodes:
                 slot_map[f"{n.ip}:{n.port}"] = (n.slots or "N/A", n.slot_count)
         except Exception:

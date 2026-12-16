@@ -228,6 +228,10 @@ class RedisManager:
             logger.info(f"Successfully connected and verified PING with Redis at {host}:{port}")
         except Exception as e:
             logger.error(f"Redis PING verification failed for {host}:{port}: {e}", exc_info=True)
+            try:
+                await client.aclose()
+            except Exception:
+                pass
             raise
         return client
 
@@ -2585,6 +2589,7 @@ class RedisManager:
                         matched_keys.extend(batch)
                     if cursor == 0 or len(matched_keys) >= max_keys:
                         break
+                    await asyncio.sleep(0)
                 if len(matched_keys) >= max_keys:
                     break
         else:
@@ -2595,6 +2600,7 @@ class RedisManager:
                     matched_keys.extend(batch)
                 if cursor == 0 or len(matched_keys) >= max_keys:
                     break
+                await asyncio.sleep(0)
 
         matched_keys = matched_keys[:max_keys]
         if not matched_keys:
@@ -2686,6 +2692,7 @@ class RedisManager:
 
                     if cursor == 0:
                         break
+                    await asyncio.sleep(0)
                 per_node_counts[node.name] = node_keys_count
         else:
             node_name = f"{active_conn.get('host', 'localhost')}:{active_conn.get('port', 6379)}"
@@ -2708,7 +2715,8 @@ class RedisManager:
                         sample_keys.extend(batch[:10 - len(sample_keys)])
                 if cursor == 0:
                     break
-                per_node_counts[node_name] = total_count
+                await asyncio.sleep(0)
+            per_node_counts[node_name] = total_count
 
         total_matched = sum(per_node_counts.values())
         return BulkDeleteDryRunResponse(
@@ -2811,6 +2819,7 @@ class RedisManager:
 
                     if cursor == 0:
                         break
+                    await asyncio.sleep(0)
                 per_node_deleted[node.name] = node_deleted
         else:
             node_name = f"{active_conn.get('host', 'localhost')}:{active_conn.get('port', 6379)}"
@@ -2832,6 +2841,7 @@ class RedisManager:
 
                 if cursor == 0:
                     break
+                await asyncio.sleep(0)
             per_node_deleted[node_name] = total_deleted
 
         duration_ms = round((time.perf_counter() - start_time) * 1000.0, 2)

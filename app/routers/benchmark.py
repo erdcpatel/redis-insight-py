@@ -11,7 +11,7 @@ from app.models import (
     ClusterMatrixResponse,
 )
 from app.logger import logger
-from app.dependencies import get_target_conn_id
+from app.dependencies import get_target_conn_id, require_write_permission
 from app.routers.keys import raise_mapped_exception
 
 router = APIRouter(prefix="/api/benchmark", tags=["Benchmark & Latency Studio"])
@@ -49,7 +49,7 @@ async def run_command_benchmark_endpoint(
         raise_mapped_exception(e, "Command benchmark execution failed")
 
 
-@router.post("/lua", response_model=LuaBenchmarkResponse)
+@router.post("/lua", response_model=LuaBenchmarkResponse, dependencies=[Depends(require_write_permission)])
 async def run_lua_benchmark_endpoint(
     req: LuaBenchmarkRequest,
     conn_id: Optional[str] = Depends(get_target_conn_id)

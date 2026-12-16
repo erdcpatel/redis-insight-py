@@ -45,7 +45,22 @@ import {
   Key,
   Filter,
   Timer,
-  Sparkles
+  Sparkles,
+  Radio,
+  Send,
+  Pause,
+  Hash,
+  Asterisk,
+  Inbox,
+  EyeOff,
+  ZoomIn,
+  FileCode,
+  User,
+  Info,
+  ShieldAlert,
+  ChevronsDown,
+  XCircle,
+  GitCommit
 } from "lucide";
 
 export function setupIcons() {
@@ -96,7 +111,22 @@ export function setupIcons() {
       Key,
       Filter,
       Timer,
-      Sparkles
+      Sparkles,
+      Radio,
+      Send,
+      Pause,
+      Hash,
+      Asterisk,
+      Inbox,
+      EyeOff,
+      ZoomIn,
+      FileCode,
+      User,
+      Info,
+      ShieldAlert,
+      ChevronsDown,
+      XCircle,
+      GitCommit
     }
   });
 }

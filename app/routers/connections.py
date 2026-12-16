@@ -129,13 +129,20 @@ async def update_connection_by_id(conn_id: str, payload: ConnectionUpdate):
     if not updated:
         raise HTTPException(status_code=404, detail="Connection not found")
 
-    # If this was connected or active, ensure manager info is synced
+    # If this was connected or active, ensure manager info is synced or reconnected
+    reconnect_fields = {"host", "port", "password", "use_tls", "db", "username", "is_cluster"}
     if redis_manager.is_conn_connected(conn_id):
-        if conn_id in redis_manager._conn_infos:
+        if any(k in data for k in reconnect_fields):
+            await redis_manager.disconnect_connection(conn_id)
+            try:
+                await redis_manager.activate_connection(conn_id)
+            except Exception as e:
+                logger.warning(f"Reconnecting '{conn_id}' after credential/endpoint update failed: {e}")
+        elif conn_id in redis_manager._conn_infos:
             redis_manager._conn_infos[conn_id]["read_only"] = updated.get("read_only", False)
             redis_manager._conn_infos[conn_id]["env"] = updated.get("env", "LOCAL")
 
-    if updated.get("is_active"):
+    if updated.get("is_active") and not redis_manager.is_conn_connected(conn_id):
         try:
             await redis_manager.activate_connection(conn_id)
         except Exception as e:
@@ -152,6 +159,7 @@ async def delete_connection_by_id(conn_id: str):
         raise HTTPException(status_code=404, detail="Connection not found")
 
     is_active = target.get("is_active", False)
+    await redis_manager.disconnect_connection(conn_id)
     success = delete_connection(conn_id)
     if not success:
         raise HTTPException(status_code=500, detail="Failed to delete connection")

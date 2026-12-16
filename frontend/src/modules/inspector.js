@@ -25,7 +25,16 @@ export function registerInspectorKeyDeleted(fn) {
   onKeyDeleted = fn;
 }
 
+let activeDetailAbortController = null;
+
 export async function openKeyDetail(keyName) {
+  if (activeDetailAbortController) {
+    try { activeDetailAbortController.abort(); } catch (_) {}
+  }
+  activeDetailAbortController = new AbortController();
+  const signal = activeDetailAbortController.signal;
+  const targetConnId = state.selectedConnectionId;
+
   state.activeDetailKey = keyName;
   const modal = document.getElementById("keyDetailModal");
   const titleEl = document.getElementById("detailKeyTitle");
@@ -46,9 +55,13 @@ export async function openKeyDetail(keyName) {
   if (modal) modal.classList.add("active");
 
   try {
-    let res = await fetch(`/api/keys/detail?key=${encodeURIComponent(keyName)}`);
+    let res = await fetch(`/api/keys/detail?key=${encodeURIComponent(keyName)}`, { signal });
     if (!res.ok) {
-      res = await fetch(`/api/keys/${encodeURIComponent(keyName)}/detail`);
+      res = await fetch(`/api/keys/${encodeURIComponent(keyName)}/detail`, { signal });
+    }
+
+    if (state.selectedConnectionId !== targetConnId || state.activeDetailKey !== keyName) {
+      return;
     }
 
     if (!res.ok) {
@@ -60,11 +73,15 @@ export async function openKeyDetail(keyName) {
       throw new Error(errMsg);
     }
     const data = await res.json();
+    if (state.selectedConnectionId !== targetConnId || state.activeDetailKey !== keyName) {
+      return;
+    }
     state.activeDetailData = data;
 
     renderKeyDetailMeta(data);
     renderKeyDetailValue(data);
   } catch (err) {
+    if (err.name === "AbortError") return;
     if (metaEl) metaEl.innerHTML = `<span style="color: var(--accent-danger);">Error</span>`;
     if (bodyEl) {
       bodyEl.innerHTML = `
@@ -94,15 +111,15 @@ export function renderKeyDetailMeta(data) {
   metaEl.innerHTML = `
     <div style="display: flex; align-items: center; gap: 0.4rem;">
       <span style="color: var(--text-muted);">Type:</span>
-      <span class="badge-db" style="color: var(--accent-primary); font-weight: 600;">${data.type.toUpperCase()}</span>
+      <span class="badge-db" style="color: var(--accent-primary); font-weight: 600;">${escapeHtml(String(data.type || "").toUpperCase())}</span>
     </div>
     <div style="display: flex; align-items: center; gap: 0.4rem;">
       <span style="color: var(--text-muted);">Size:</span>
-      <span style="font-family: var(--font-mono);">${data.length} items / ${memFormatted}</span>
+      <span style="font-family: var(--font-mono);">${Number(data.length || 0).toLocaleString()} items / ${memFormatted}</span>
     </div>
     <div style="display: flex; align-items: center; gap: 0.4rem;">
       <span style="color: var(--text-muted);">Encoding:</span>
-      <span style="font-family: var(--font-mono);">${data.encoding}</span>
+      <span style="font-family: var(--font-mono);">${escapeHtml(data.encoding || "unknown")}</span>
     </div>
     ${data.slot !== undefined && data.slot !== null ? `
       <div style="display: flex; align-items: center; gap: 0.35rem;" title="Cluster Hash Slot: slot ${data.slot} of 16384">

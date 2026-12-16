@@ -46,7 +46,7 @@ export function triggerDeleteConfirmation(keyName, onSuccess) {
         const res = await fetch(`/api/keys/${encodeURIComponent(keyName)}?confirmed=true`, {
           method: "DELETE"
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || "Failed to delete key");
 
         showToast(`Key "${keyName}" deleted permanently`, "success");
