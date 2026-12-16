@@ -7,7 +7,7 @@
   --border-focus: #38bdf8;
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-muted: #94a3b8;
 
   --accent-primary: #38bdf8;
   --accent-primary-glow: rgba(56, 189, 248, 0.25);
@@ -673,12 +673,18 @@ body {
   min-width: 0;
 }
 
-.search-input-wrapper {
+.search-input-wrapper,
+.search-group {
   position: relative;
   flex: 1 1 auto;
   min-width: 140px;
   display: flex;
   align-items: center;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }
 
 .search-icon {

@@ -629,7 +629,7 @@ export function renderKeysFlatTable() {
   const rowsToDisplay = getFilteredKeysRows();
 
   if (rowsToDisplay.length === 0) {
-    if (state.isScanning && state.keysTableRows.length === 0) {
+    if (state.isScanning && state.keysTableRows.length === 0 && state.selectedConnectionId) {
       container.innerHTML = `
         <div class="table-loading-card">
           <div class="spinner-ring"></div>
@@ -1039,7 +1039,7 @@ export function renderKeysTreeView() {
         <div class="tree-toolbar-right">
           <div class="tree-filter-box">
             <i data-lucide="search" style="width: 12px; height: 12px; color: var(--text-muted); flex-shrink: 0;"></i>
-            <input type="text" id="treeFilterInput" class="tree-filter-input" placeholder="Filter loaded tree..." value="${escapeHtml(state.currentTreeFilterQuery)}">
+            <input type="text" id="treeFilterInput" class="tree-filter-input" placeholder="Filter tree..." aria-label="Filter loaded tree" value="${escapeHtml(state.currentTreeFilterQuery)}">
             ${state.currentTreeFilterQuery ? `
               <button type="button" class="btn-clear-tree-filter" id="btnClearTreeFilter" title="Clear filter">
                 <i data-lucide="x" style="width: 11px; height: 11px;"></i>
@@ -1385,9 +1385,16 @@ export function updateScanUI() {
   }
 
   if (statusText) {
+    const filteredCount = getFilteredKeysRows().length;
+    const isFiltered = filteredCount !== state.keysTableRows.length ||
+      (state.searchScope === "local" && (state.localFilterQuery || "").trim() && (state.localFilterQuery || "").trim() !== "*");
+    const countHtml = isFiltered
+      ? `Showing <strong>${filteredCount.toLocaleString()}</strong> of <strong>${state.totalScanned.toLocaleString()}</strong> loaded`
+      : `Loaded <strong>${state.totalScanned.toLocaleString()}</strong> / <strong>${Number(state.dbTotalKeys || 0).toLocaleString()}</strong> keys`;
+
     statusText.innerHTML = `
       ${isScanning ? '<span style="color: var(--accent-primary); display: inline-flex; align-items: center; gap: 4px; margin-right: 4px;"><span class="spin" style="display: inline-block;">↻</span> Scanning...</span>' : ''}
-      Loaded <strong>${state.totalScanned.toLocaleString()}</strong> / <strong>${Number(state.dbTotalKeys || 0).toLocaleString()}</strong> keys
+      ${countHtml}
       ${isCeilingReached ? '<span style="color: #fbbf24; margin-left: 4px; font-weight: 500;">(Ceiling)</span>' : isComplete ? '<span style="color: var(--text-muted); margin-left: 4px; font-weight: 400;">(All)</span>' : describeScanProgress(state.currentCursor) ? `<span style="color: var(--text-muted); margin-left: 4px;">(${escapeHtml(describeScanProgress(state.currentCursor))})</span>` : ""}
     `;
   }

@@ -203,7 +203,10 @@ export function initNamespaceHygieneModal(keysWorkerInstance) {
 
 export function closeNamespaceModal() {
   const modal = document.getElementById("namespaceModal");
-  if (modal) modal.style.display = "none";
+  if (modal) {
+    modal.classList.remove("active");
+    modal.style.display = "none";
+  }
 }
 
 /**
@@ -213,6 +216,7 @@ export async function openNamespaceHygieneStudio(workerInstance) {
   const modal = document.getElementById("namespaceModal");
   if (!modal) return;
 
+  modal.classList.add("active");
   modal.style.display = "flex";
 
   const emptyState = document.getElementById("nsEmptyState");
@@ -304,7 +308,8 @@ function renderStudioOverview(analysis) {
     if (analysis.totalAnomaliesCount === 0) {
       kpiHyg.innerHTML = `<span style="color: #10b981;">0 Issues (Clean)</span>`;
     } else {
-      kpiHyg.innerHTML = `<span style="color: var(--accent-warning);">${analysis.totalAnomaliesCount.toLocaleString()} Flags</span>`;
+      const flagWord = analysis.totalAnomaliesCount === 1 ? "Flag" : "Flags";
+      kpiHyg.innerHTML = `<span style="color: var(--accent-warning);">${analysis.totalAnomaliesCount.toLocaleString()} ${flagWord}</span>`;
     }
   }
 

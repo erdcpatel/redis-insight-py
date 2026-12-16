@@ -153,7 +153,7 @@ function handleHashNavigation() {
   const match = hash.match(/^#\/([a-z0-9_-]+)/i);
   if (match) {
     const requestedTab = match[1].toLowerCase();
-    const validTabs = ["keys", "benchmark", "memory", "slowlog", "topology", "clients"];
+    const validTabs = ["keys", "benchmark", "memory", "slowlog", "topology", "clients", "pubsub"];
     if (validTabs.includes(requestedTab)) {
       switchWorkspaceTab(requestedTab, false);
       return;

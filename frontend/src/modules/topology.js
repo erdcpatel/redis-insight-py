@@ -22,10 +22,13 @@ export function closeKeyspaceModal() {
 }
 
 export async function loadKeyspaceNodes() {
+  const targetConnId = state.selectedConnectionId;
   try {
     const res = await fetch("/api/status");
     if (!res.ok) throw new Error("Failed to load node stats");
-    state.lastStatus = await res.json();
+    const statusData = await res.json();
+    if (state.selectedConnectionId !== targetConnId) return;
+    state.lastStatus = statusData;
     renderKeyspaceNodes(state.lastStatus);
   } catch (err) {
     const container = document.getElementById("keyspaceNodesContainer");
@@ -349,7 +352,7 @@ export function renderTopologyNodes() {
           const isMaster = n.role === "master";
           const isConnected = (n.link_state || "connected").toLowerCase() === "connected";
           const shortId = n.id ? (n.id.length > 12 ? `${n.id.substring(0, 10)}...` : n.id) : "N/A";
-          const slotsDisplay = n.slots ? `${n.slots} <span style="color: var(--text-muted); font-size: 0.72rem;">(${n.slot_count || 0} slots)</span>` : (isMaster ? "None" : "<span style='color: var(--text-muted);'>Replication slave</span>");
+          const slotsDisplay = n.slots ? `${escapeHtml(String(n.slots))} <span style="color: var(--text-muted); font-size: 0.72rem;">(${Number(n.slot_count || 0).toLocaleString()} slots)</span>` : (isMaster ? "None" : "<span style='color: var(--text-muted);'>Replication slave</span>");
 
           return `
             <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
@@ -367,7 +370,7 @@ export function renderTopologyNodes() {
               </td>
               <td style="padding: 0.65rem 0.85rem; font-size: 0.8rem;">
                 <span class="link-dot ${isConnected ? 'connected' : 'disconnected'}"></span>
-                <span style="color: ${isConnected ? 'var(--accent-success)' : 'var(--accent-danger)'};">${n.link_state || 'connected'}</span>
+                <span style="color: ${isConnected ? 'var(--accent-success)' : 'var(--accent-danger)'};">${escapeHtml(n.link_state || 'connected')}</span>
               </td>
               <td style="padding: 0.65rem 0.85rem; font-family: var(--font-mono); font-size: 0.78rem;">
                 ${slotsDisplay}
@@ -376,7 +379,7 @@ export function renderTopologyNodes() {
                 ${n.master_id ? `<span title="${escapeHtml(n.master_id)}">↳ ${escapeHtml(n.master_id.substring(0, 8))}...</span>` : '—'}
               </td>
               <td style="padding: 0.65rem 0.85rem; text-align: right; font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted);">
-                ${(n.flags || []).join(", ") || "none"}
+                ${escapeHtml((n.flags || []).join(", ") || "none")}
               </td>
             </tr>
           `;

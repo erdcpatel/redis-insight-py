@@ -147,8 +147,9 @@ if DIST_DIR.exists() and (DIST_DIR / "index.html").exists():
             if full_path.startswith("api/") or full_path == "api":
                 from fastapi import HTTPException
                 raise HTTPException(status_code=404, detail="Not Found")
-            file_path = DIST_DIR / full_path
-            if file_path.is_file():
+            dist_root = DIST_DIR.resolve()
+            file_path = (DIST_DIR / full_path).resolve()
+            if file_path.is_relative_to(dist_root) and file_path.is_file():
                 return FileResponse(file_path)
             return FileResponse(DIST_DIR / "index.html")
 else:
