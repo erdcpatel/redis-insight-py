@@ -1145,6 +1145,15 @@ class RedisManager:
         except Exception:
             k_memory = None
 
+        # Safely retrieve idle time (seconds since last access; unavailable under LFU or restricted configs)
+        k_idle_seconds: Optional[int] = None
+        try:
+            idle = await client.object("idletime", key_name)
+            if idle is not None:
+                k_idle_seconds = int(idle)
+        except Exception:
+            k_idle_seconds = None
+
         # Cluster keyslot and owning node
         slot = None
         node_name = None
@@ -1172,6 +1181,7 @@ class RedisManager:
             "ttl": k_ttl,
             "encoding": str(k_encoding) if k_encoding else "raw",
             "memory_bytes": k_memory,
+            "idle_time_seconds": k_idle_seconds,
             "length": 0,
             "value": None,
             "fields": None,

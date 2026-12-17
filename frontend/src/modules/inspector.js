@@ -101,12 +101,28 @@ export function closeKeyDetail() {
   if (modal) modal.classList.remove("active");
 }
 
+function formatIdleDuration(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  if (total < 60) return `${total}s`;
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  if (mins < 60) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hrs < 24) return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  const remHrs = hrs % 24;
+  return remHrs > 0 ? `${days}d ${remHrs}h` : `${days}d`;
+}
+
 export function renderKeyDetailMeta(data) {
   const metaEl = document.getElementById("detailHeaderMeta");
   if (!metaEl) return;
 
   const memFormatted = data.memory_bytes ? (data.memory_bytes > 1024 ? `${(data.memory_bytes / 1024).toFixed(1)} KB` : `${data.memory_bytes} B`) : "N/A";
   const ttlText = data.ttl === -1 ? "No expiration" : data.ttl === -2 ? "Expired" : `${data.ttl}s`;
+  const hasIdle = data.idle_time_seconds !== undefined && data.idle_time_seconds !== null;
+  const idleText = hasIdle ? formatIdleDuration(data.idle_time_seconds) : null;
 
   metaEl.innerHTML = `
     <div style="display: flex; align-items: center; gap: 0.4rem;">
@@ -121,14 +137,20 @@ export function renderKeyDetailMeta(data) {
       <span style="color: var(--text-muted);">Encoding:</span>
       <span style="font-family: var(--font-mono);">${escapeHtml(data.encoding || "unknown")}</span>
     </div>
+    ${hasIdle ? `
+      <div class="has-tooltip" style="display: flex; align-items: center; gap: 0.35rem;" data-tooltip="Time since last access (OBJECT IDLETIME)">
+        <span style="color: var(--text-muted);">Idle:</span>
+        <span class="badge-db" style="color: var(--text-secondary); font-family: var(--font-mono);">${escapeHtml(idleText)}</span>
+      </div>
+    ` : ''}
     ${data.slot !== undefined && data.slot !== null ? `
-      <div style="display: flex; align-items: center; gap: 0.35rem;" title="Cluster Hash Slot: slot ${data.slot} of 16384">
+      <div class="has-tooltip" style="display: flex; align-items: center; gap: 0.35rem;" data-tooltip="Cluster Hash Slot: slot ${data.slot} of 16384">
         <span style="color: var(--text-muted);">Slot:</span>
         <span class="badge-db" style="color: #c084fc; font-family: var(--font-mono); font-weight: 600;">#${data.slot}</span>
       </div>
     ` : ''}
     ${data.node ? `
-      <div style="display: flex; align-items: center; gap: 0.35rem;" title="Owning Cluster Node">
+      <div class="has-tooltip" style="display: flex; align-items: center; gap: 0.35rem;" data-tooltip="Owning Cluster Node">
         <span style="color: var(--text-muted);">Node:</span>
         <span class="badge-db" style="color: #38bdf8; font-family: var(--font-mono); font-size: 0.72rem;">${escapeHtml(data.node)}</span>
       </div>
@@ -137,7 +159,7 @@ export function renderKeyDetailMeta(data) {
       <i data-lucide="clock" style="width: 13px; height: 13px; color: ${data.ttl === -1 ? 'var(--text-muted)' : 'var(--accent-warning)'};"></i>
       <span style="font-family: var(--font-mono); color: ${data.ttl === -1 ? 'var(--text-muted)' : 'var(--accent-warning)'}; font-weight: 600;">${ttlText}</span>
       ${state.lastStatus?.read_only ? `
-        <span title="Read-Only Mode: TTL modification locked" style="font-size: 0.72rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 3px; margin-left: 0.25rem;">
+        <span class="has-tooltip" data-tooltip="Read-Only Mode: TTL modification locked" aria-label="Read-Only Mode: TTL modification locked" style="font-size: 0.72rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 3px; margin-left: 0.25rem;">
           <i data-lucide="lock" style="width: 11px; height: 11px;"></i>
         </span>
       ` : `
