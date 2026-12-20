@@ -1,5 +1,6 @@
 import { state, escapeHtml } from "./state.js";
 import { setupIcons } from "./icons.js";
+import { showToast } from "./toast.js";
 import { openKeyDetail, closeKeyDetail } from "./inspector.js";
 import { triggerDeleteConfirmation } from "./actions.js";
 import {
@@ -209,7 +210,14 @@ export async function scanNextBatch(expectedEpoch = null) {
   try {
     const url = `/api/keys?pattern=${encodeURIComponent(state.currentPattern)}&cursor=${encodeURIComponent(String(state.currentCursor ?? "0"))}&count=${state.scanBatchSize}${state.currentType !== "all" ? `&type=${encodeURIComponent(state.currentType)}` : ""}`;
     const res = await fetch(url);
-    if (!res.ok) throw new Error("Failed to scan keys");
+    if (!res.ok) {
+      let errMsg = `Failed to scan keys (HTTP ${res.status})`;
+      try {
+        const errData = await res.json();
+        if (errData?.detail) errMsg = String(errData.detail);
+      } catch (_) {}
+      throw new Error(errMsg);
+    }
     const data = await res.json();
 
     if (targetEpoch !== state.currentScanEpoch) {
@@ -252,6 +260,33 @@ export async function scanNextBatch(expectedEpoch = null) {
     }
   } catch (err) {
     console.error("Scan error:", err);
+    if (targetEpoch === state.currentScanEpoch) {
+      const errMsg = err?.message || "Failed to scan keys";
+      showToast(errMsg, "error");
+      const statusText = document.getElementById("scanStatusText");
+      if (statusText) {
+        statusText.textContent = "Scan error";
+      }
+      if (state.keysTableRows.length === 0) {
+        const container = document.getElementById("gridViewerContainer");
+        if (container) {
+          container.innerHTML = `
+            <div class="table-empty-state" style="padding: 3rem 1.5rem; text-align: center;">
+              <i data-lucide="alert-triangle" style="width: 32px; height: 32px; color: var(--accent-danger); margin-bottom: 0.75rem;"></i>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary); margin-bottom: 0.35rem;">Unable to scan keyspace</div>
+              <div style="font-size: 0.82rem; color: var(--text-secondary); max-width: 520px; margin: 0 auto 1rem; word-break: break-word;">${escapeHtml(errMsg)}</div>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnRetryKeyScan">
+                <i data-lucide="refresh-cw" style="width: 14px; height: 14px;"></i>
+                Retry Scan
+              </button>
+            </div>
+          `;
+          setupIcons();
+          const btnRetry = document.getElementById("btnRetryKeyScan");
+          if (btnRetry) btnRetry.onclick = () => resetAndScan();
+        }
+      }
+    }
   } finally {
     if (targetEpoch === state.currentScanEpoch) {
       state.isScanning = false;

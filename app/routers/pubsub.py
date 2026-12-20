@@ -65,7 +65,7 @@ async def publish_message(
     try:
         client = await redis_manager.get_client(conn_id)
         if isinstance(client, RedisCluster):
-            receivers = await client.execute_command("PUBLISH", channel, payload.message, target_nodes="default")
+            receivers = await client.execute_command("PUBLISH", channel, payload.message, target_nodes=RedisCluster.RANDOM)
             if isinstance(receivers, dict):
                 receivers = sum(int(v) for v in receivers.values() if isinstance(v, (int, str)) and str(v).isdigit())
         else:

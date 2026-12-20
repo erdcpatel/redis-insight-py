@@ -244,7 +244,7 @@ def test_publish_message_cluster_support():
         assert data["channel"] == "cluster-channel"
         assert data["receivers"] == 3
         mock_cluster.execute_command.assert_called_once_with(
-            "PUBLISH", "cluster-channel", "Cluster payload", target_nodes="default"
+            "PUBLISH", "cluster-channel", "Cluster payload", target_nodes=RedisCluster.RANDOM
         )
 
 

@@ -1748,7 +1748,7 @@ export async function refreshStatus() {
       }
       const btnTopTopology = document.getElementById("btnOpenTopologyTop");
       if (btnTopTopology) {
-        btnTopTopology.addEventListener("click", () => openTopologyModal());
+        btnTopTopology.addEventListener("click", () => openTopologyModal(null, true));
       }
       const btnKeyspaceTop = document.getElementById("btnOpenKeyspaceTop");
       if (btnKeyspaceTop && masterStats.length) {
