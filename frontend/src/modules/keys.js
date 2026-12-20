@@ -250,6 +250,7 @@ export async function scanNextBatch(expectedEpoch = null) {
       state.isMemoryCeilingReached = true;
     }
 
+    state.isScanning = false;
     renderKeysTable();
     state.totalScanned = state.loadedKeysSet.size;
 
