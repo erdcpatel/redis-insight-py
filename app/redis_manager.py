@@ -2354,6 +2354,7 @@ class RedisManager:
                 per_node_batch = max(10, min(scan_batch, per_node_cap))
                 node_cursors: Dict[str, int] = {node.name: 0 for node in primaries}
                 active_nodes = list(primaries)
+                deferred_keys: List[str] = []
                 for _ in range(60):
                     if len(sampled_keys) >= target_limit or not active_nodes:
                         break
@@ -2377,10 +2378,11 @@ class RedisManager:
                                         k = k.decode("utf-8", errors="replace")
                                     if k not in seen:
                                         seen.add(k)
-                                        sampled_keys.append(k)
-                                        added_from_node += 1
-                                        if added_from_node >= per_node_cap or len(sampled_keys) >= target_limit:
-                                            break
+                                        if added_from_node < per_node_cap and len(sampled_keys) < target_limit:
+                                            sampled_keys.append(k)
+                                            added_from_node += 1
+                                        else:
+                                            deferred_keys.append(k)
                             if node_cursor != 0:
                                 next_active.append(node)
                             await asyncio.sleep(0)
@@ -2389,6 +2391,8 @@ class RedisManager:
                             if node.name not in unreachable_nodes:
                                 unreachable_nodes.append(node.name)
                     active_nodes = next_active
+                if len(sampled_keys) < target_limit and deferred_keys:
+                    sampled_keys.extend(deferred_keys[: target_limit - len(sampled_keys)])
                 if primaries and len(unreachable_nodes) == len(primaries):
                     raise ConnectionError(f"All cluster primary nodes unreachable: {', '.join(unreachable_nodes)}")
             else:
