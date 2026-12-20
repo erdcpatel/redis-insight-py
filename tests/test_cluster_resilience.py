@@ -127,3 +127,30 @@ def test_analyze_memory_raises_when_all_cluster_primaries_unreachable():
     with patch.object(mgr, "get_client", new=AsyncMock(return_value=mock_cluster)):
         with pytest.raises(ConnectionError, match="All cluster primary nodes unreachable"):
             asyncio.run(mgr.analyze_memory(sample_size=100, pattern="*", scan_mode="sample"))
+
+
+def test_analyze_memory_samples_all_shards_even_when_first_shard_has_many_keys():
+    """When primary 0 returns >= sample_size keys in one batch, primary 1 is still sampled/checked."""
+    mgr = RedisManager()
+    n0 = _fake_cluster_node("127.0.0.1:7000", "primary")
+    n1 = _fake_cluster_node("127.0.0.1:7001", "primary")
+
+    mock_cluster = MagicMock(spec=RedisCluster)
+    mock_cluster.get_primaries.return_value = [n0, n1]
+
+    async def fake_scan(cursor=0, match="*", count=50, target_nodes=None):
+        if target_nodes is n1:
+            raise ConnectionError("Connection refused")
+        return 0, [f"n0:k{i}" for i in range(100)]
+
+    mock_cluster.scan = AsyncMock(side_effect=fake_scan)
+    mock_cluster.type = AsyncMock(return_value="string")
+    mock_cluster.memory_usage = AsyncMock(return_value=64)
+    mock_cluster.ttl = AsyncMock(return_value=600)
+    mock_cluster.strlen = AsyncMock(return_value=10)
+    mock_cluster.dbsize = AsyncMock(side_effect=ConnectionError("primary down"))
+
+    with patch.object(mgr, "get_client", new=AsyncMock(return_value=mock_cluster)):
+        res = asyncio.run(mgr.analyze_memory(sample_size=50, pattern="*", scan_mode="sample"))
+
+    assert any("Partial Cluster Scan" in r and "127.0.0.1:7001" in r for r in res.recommendations)

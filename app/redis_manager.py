@@ -2350,6 +2350,8 @@ class RedisManager:
             # Sample mode: max 60 iterations, round-robin across cluster primaries for balanced sampling
             if is_cluster:
                 primaries = client.get_primaries() or client.get_nodes()
+                per_node_cap = max(1, (target_limit + len(primaries) - 1) // max(1, len(primaries)))
+                per_node_batch = max(10, min(scan_batch, per_node_cap))
                 node_cursors: Dict[str, int] = {node.name: 0 for node in primaries}
                 active_nodes = list(primaries)
                 for _ in range(60):
@@ -2361,13 +2363,14 @@ class RedisManager:
                             break
                         try:
                             new_cursor, keys = await client.scan(
-                                cursor=node_cursors[node.name], match=clean_pattern, count=scan_batch, target_nodes=node
+                                cursor=node_cursors[node.name], match=clean_pattern, count=per_node_batch, target_nodes=node
                             )
                             if isinstance(new_cursor, dict):
                                 node_cursor = int(new_cursor.get(node.name, 0))
                             else:
                                 node_cursor = int(new_cursor)
                             node_cursors[node.name] = node_cursor
+                            added_from_node = 0
                             if keys:
                                 for k in keys:
                                     if isinstance(k, bytes):
@@ -2375,7 +2378,8 @@ class RedisManager:
                                     if k not in seen:
                                         seen.add(k)
                                         sampled_keys.append(k)
-                                        if len(sampled_keys) >= target_limit:
+                                        added_from_node += 1
+                                        if added_from_node >= per_node_cap or len(sampled_keys) >= target_limit:
                                             break
                             if node_cursor != 0:
                                 next_active.append(node)
