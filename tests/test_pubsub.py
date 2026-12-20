@@ -234,6 +234,7 @@ def test_publish_message_cluster_support():
     default_node = ClusterNode("127.0.0.1", 7000)
     mock_cluster = AsyncMock(spec=RedisCluster)
     mock_cluster.get_default_node.return_value = default_node
+    mock_cluster.ping = AsyncMock(return_value=True)
     mock_cluster.execute_command.return_value = 3
 
     with patch("app.redis_manager.redis_manager.get_client", return_value=mock_cluster):
@@ -248,6 +249,49 @@ def test_publish_message_cluster_support():
         mock_cluster.execute_command.assert_called_once_with(
             "PUBLISH", "cluster-channel", "Cluster payload", target_nodes=default_node
         )
+
+
+def test_publish_message_cluster_fallback_when_default_node_down():
+    """POST /api/pubsub/publish probes default node with PING and falls back to RANDOM if unreachable."""
+    from redis.asyncio.cluster import RedisCluster, ClusterNode
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    default_node = ClusterNode("127.0.0.1", 7000)
+    mock_cluster = AsyncMock(spec=RedisCluster)
+    mock_cluster.get_default_node.return_value = default_node
+    mock_cluster.ping = AsyncMock(side_effect=RedisConnectionError("default node down"))
+    mock_cluster.execute_command.return_value = 1
+
+    with patch("app.redis_manager.redis_manager.get_client", return_value=mock_cluster):
+        resp = client.post("/api/pubsub/publish", json={
+            "channel": "cluster-channel",
+            "message": "Fallback payload"
+        })
+        assert resp.status_code == 200
+        assert resp.json()["receivers"] == 1
+        mock_cluster.execute_command.assert_called_once_with(
+            "PUBLISH", "cluster-channel", "Fallback payload", target_nodes=RedisCluster.RANDOM
+        )
+
+
+def test_publish_message_cluster_does_not_retry_publish_on_timeout():
+    """POST /api/pubsub/publish must not retry PUBLISH itself after a lost reply / timeout."""
+    from redis.asyncio.cluster import RedisCluster, ClusterNode
+    from redis.exceptions import TimeoutError as RedisTimeoutError
+
+    default_node = ClusterNode("127.0.0.1", 7000)
+    mock_cluster = AsyncMock(spec=RedisCluster)
+    mock_cluster.get_default_node.return_value = default_node
+    mock_cluster.ping = AsyncMock(return_value=True)
+    mock_cluster.execute_command.side_effect = RedisTimeoutError("reply timed out")
+
+    with patch("app.redis_manager.redis_manager.get_client", return_value=mock_cluster):
+        resp = client.post("/api/pubsub/publish", json={
+            "channel": "cluster-channel",
+            "message": "No duplicate"
+        })
+        assert resp.status_code == 504
+        mock_cluster.execute_command.assert_called_once()
 
 
 def test_publish_message_cluster_dict_response():

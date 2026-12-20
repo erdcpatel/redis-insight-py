@@ -69,13 +69,14 @@ async def publish_message(
                 default_node = client.get_default_node()
             except Exception:
                 default_node = None
+            target_node = RedisCluster.RANDOM
             if isinstance(default_node, ClusterNode):
                 try:
-                    receivers = await client.execute_command("PUBLISH", channel, payload.message, target_nodes=default_node)
+                    await client.ping(target_nodes=default_node)
+                    target_node = default_node
                 except (RedisConnectionError, RedisTimeoutError, ConnectionError, TimeoutError):
-                    receivers = await client.execute_command("PUBLISH", channel, payload.message, target_nodes=RedisCluster.RANDOM)
-            else:
-                receivers = await client.execute_command("PUBLISH", channel, payload.message, target_nodes=RedisCluster.RANDOM)
+                    target_node = RedisCluster.RANDOM
+            receivers = await client.execute_command("PUBLISH", channel, payload.message, target_nodes=target_node)
             if isinstance(receivers, dict):
                 receivers = sum(int(v) for v in receivers.values() if isinstance(v, (int, str)) and str(v).isdigit())
         else:
