@@ -228,10 +228,12 @@ def test_websocket_malformed_and_non_dict_payloads():
 
 
 def test_publish_message_cluster_support():
-    """POST /api/pubsub/publish works seamlessly with RedisCluster using execute_command."""
-    from redis.asyncio.cluster import RedisCluster
+    """POST /api/pubsub/publish works seamlessly with RedisCluster targeting default ClusterNode."""
+    from redis.asyncio.cluster import RedisCluster, ClusterNode
 
+    default_node = ClusterNode("127.0.0.1", 7000)
     mock_cluster = AsyncMock(spec=RedisCluster)
+    mock_cluster.get_default_node.return_value = default_node
     mock_cluster.execute_command.return_value = 3
 
     with patch("app.redis_manager.redis_manager.get_client", return_value=mock_cluster):
@@ -244,7 +246,7 @@ def test_publish_message_cluster_support():
         assert data["channel"] == "cluster-channel"
         assert data["receivers"] == 3
         mock_cluster.execute_command.assert_called_once_with(
-            "PUBLISH", "cluster-channel", "Cluster payload", target_nodes=RedisCluster.RANDOM
+            "PUBLISH", "cluster-channel", "Cluster payload", target_nodes=default_node
         )
 
 

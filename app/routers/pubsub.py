@@ -4,7 +4,7 @@ import json
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Body, Depends, WebSocket, WebSocketDisconnect, status
 import redis.asyncio as aioredis
-from redis.asyncio.cluster import RedisCluster
+from redis.asyncio.cluster import RedisCluster, ClusterNode
 from redis.exceptions import (
     RedisError,
     AuthenticationError,
@@ -65,7 +65,12 @@ async def publish_message(
     try:
         client = await redis_manager.get_client(conn_id)
         if isinstance(client, RedisCluster):
-            receivers = await client.execute_command("PUBLISH", channel, payload.message, target_nodes=RedisCluster.RANDOM)
+            try:
+                default_node = client.get_default_node()
+            except Exception:
+                default_node = None
+            target = default_node if isinstance(default_node, ClusterNode) else RedisCluster.RANDOM
+            receivers = await client.execute_command("PUBLISH", channel, payload.message, target_nodes=target)
             if isinstance(receivers, dict):
                 receivers = sum(int(v) for v in receivers.values() if isinstance(v, (int, str)) and str(v).isdigit())
         else:
