@@ -815,6 +815,9 @@ class RedisManager:
                         host=active["host"],
                         port=active["port"],
                         db=active["db"],
+                        env=active.get("env", "LOCAL"),
+                        conn_type=active.get("conn_type", "standalone"),
+                        is_cluster=active.get("conn_type") == "cluster",
                         read_only=self.is_conn_read_only(active["id"]),
                         error=str(e),
                     )
@@ -824,35 +827,72 @@ class RedisManager:
         try:
             client = await self.get_client(target_id)
             start = time.perf_counter()
-            await client.ping()
-            latency = (time.perf_counter() - start) * 1000.0
 
             # Gather stats in parallel
             node_stats = None
+            cluster_error = None
             if isinstance(client, RedisCluster):
                 node_stats = await self._cluster_node_stats(client)
                 primaries = [n for n in node_stats if n.role == "master"]
-                if any(n.keys is None for n in primaries):
-                    dbsize = await self._total_dbsize(client)
+                reachable_primaries = [n for n in primaries if n.keys is not None]
+                unreachable_nodes = [n for n in node_stats if n.error]
+
+                # Pick a reachable node for ping & info so a single dead node doesn't mark the whole cluster disconnected
+                healthy_node = None
+                by_name = {n.name: n for n in client.get_nodes()}
+                for ns in reachable_primaries or [n for n in node_stats if not n.error]:
+                    if ns.node in by_name:
+                        healthy_node = by_name[ns.node]
+                        break
+
+                if healthy_node is not None:
+                    await client.ping(target_nodes=healthy_node)
+                    latency = (time.perf_counter() - start) * 1000.0
+                    info_server = await client.info("server", target_nodes=healthy_node)
+                    info_memory = await client.info("memory", target_nodes=healthy_node)
+                    info_clients = await client.info("clients", target_nodes=healthy_node)
                 else:
-                    dbsize = sum(n.keys for n in primaries)
+                    await client.ping()
+                    latency = (time.perf_counter() - start) * 1000.0
+                    info_server = await client.info("server")
+                    info_memory = await client.info("memory")
+                    info_clients = await client.info("clients")
+
+                if reachable_primaries:
+                    dbsize = sum(n.keys for n in reachable_primaries)
+                else:
+                    dbsize = await self._total_dbsize(client)
+
+                if unreachable_nodes:
+                    cluster_error = (
+                        f"{len(unreachable_nodes)} cluster node(s) unreachable: "
+                        + ", ".join(n.node for n in unreachable_nodes)
+                    )
             else:
+                await client.ping()
+                latency = (time.perf_counter() - start) * 1000.0
                 dbsize = await client.dbsize()
-            info_server = await client.info("server")
-            info_memory = await client.info("memory")
-            info_clients = await client.info("clients")
+                info_server = await client.info("server")
+                info_memory = await client.info("memory")
+                info_clients = await client.info("clients")
 
             # Check cluster info
             is_cluster = False
             cluster_state = None
             cluster_nodes_count = None
             try:
-                c_info = await client.info("cluster")
+                if isinstance(client, RedisCluster) and healthy_node is not None:
+                    c_info = await client.info("cluster", target_nodes=healthy_node)
+                else:
+                    c_info = await client.info("cluster")
                 if c_info.get("cluster_enabled") == 1 or isinstance(client, RedisCluster):
                     is_cluster = True
                     cluster_state = c_info.get("cluster_state", "ok")
                     try:
-                        raw_c = await client.execute_command("CLUSTER INFO")
+                        if isinstance(client, RedisCluster) and healthy_node is not None:
+                            raw_c = await client.execute_command("CLUSTER INFO", target_nodes=healthy_node)
+                        else:
+                            raw_c = await client.execute_command("CLUSTER INFO")
                         if isinstance(raw_c, bytes):
                             raw_c = raw_c.decode("utf-8")
                         if isinstance(raw_c, str):
@@ -881,6 +921,9 @@ class RedisManager:
 
                     if not cluster_nodes_count:
                         cluster_nodes_count = int(c_info.get("cluster_known_nodes", 1))
+
+                    if node_stats and any(n.role == "master" and n.error for n in node_stats):
+                        cluster_state = "fail"
             except Exception:
                 pass
 
@@ -907,6 +950,7 @@ class RedisManager:
                 cluster_nodes_count=cluster_nodes_count,
                 node_stats=node_stats,
                 read_only=self.is_conn_read_only(target_id),
+                error=cluster_error,
             )
         except Exception as e:
             logger.warning(f"Failed to fetch active Redis status: {e}")
@@ -916,6 +960,10 @@ class RedisManager:
                 connection_name=active_conn.get("name") if active_conn else None,
                 host=active_conn.get("host") if active_conn else None,
                 port=active_conn.get("port") if active_conn else None,
+                db=active_conn.get("db") if active_conn else None,
+                env=active_conn.get("env", "LOCAL") if active_conn else "LOCAL",
+                conn_type=active_conn.get("conn_type", "standalone") if active_conn else "standalone",
+                is_cluster=(active_conn.get("conn_type") == "cluster") if active_conn else False,
                 read_only=self.is_conn_read_only(target_id),
                 error=str(e),
             )
@@ -2236,6 +2284,7 @@ class RedisManager:
         sampled_keys = []
         seen = set()
         is_cluster = isinstance(client, RedisCluster)
+        unreachable_nodes: List[str] = []
 
         if is_full_scan:
             # Thorough cluster/standalone scan, bounded safely and yielding to event loop
@@ -2266,9 +2315,13 @@ class RedisManager:
                             await asyncio.sleep(0)
                         except Exception as e:
                             logger.warning(f"Cluster node {node.name} scan error: {e}")
+                            if node.name not in unreachable_nodes:
+                                unreachable_nodes.append(node.name)
                             break
                     if len(sampled_keys) >= target_limit:
                         break
+                if primaries and len(unreachable_nodes) == len(primaries):
+                    raise ConnectionError(f"All cluster primary nodes unreachable: {', '.join(unreachable_nodes)}")
             else:
                 cursor = 0
                 while len(sampled_keys) < target_limit:
@@ -2294,43 +2347,80 @@ class RedisManager:
                         logger.warning(f"Standalone full scan error: {e}")
                         break
         else:
-            # Sample mode: max 60 iterations
-            cursor_sample: Any = 0
-            max_iterations = 60
-            for _ in range(max_iterations):
-                if len(sampled_keys) >= target_limit:
-                    break
-                try:
-                    if is_cluster:
-                        new_cursor, keys = await self._scan_cluster_batch(
-                            client, cursor_sample, clean_pattern, scan_batch
-                        )
-                        new_cursor = self._parse_scan_cursor(new_cursor)
-                    else:
-                        new_cursor, keys = await client.scan(cursor=cursor_sample, match=clean_pattern, count=scan_batch)
-                    if keys:
-                        for k in keys:
-                            if isinstance(k, bytes):
-                                k = k.decode("utf-8", errors="replace")
-                            if k not in seen:
-                                seen.add(k)
-                                sampled_keys.append(k)
-                                if len(sampled_keys) >= target_limit:
-                                    break
-                    if isinstance(new_cursor, dict):
-                        if all(v == 0 for v in new_cursor.values()):
+            # Sample mode: max 60 iterations, round-robin across cluster primaries for balanced sampling
+            if is_cluster:
+                primaries = client.get_primaries() or client.get_nodes()
+                per_node_cap = max(1, (target_limit + len(primaries) - 1) // max(1, len(primaries)))
+                per_node_batch = max(10, min(scan_batch, per_node_cap))
+                node_cursors: Dict[str, int] = {node.name: 0 for node in primaries}
+                active_nodes = list(primaries)
+                deferred_keys: List[str] = []
+                for _ in range(60):
+                    if len(sampled_keys) >= target_limit or not active_nodes:
+                        break
+                    next_active = []
+                    for node in active_nodes:
+                        if len(sampled_keys) >= target_limit:
                             break
-                        cursor_sample = new_cursor
-                    else:
+                        try:
+                            new_cursor, keys = await client.scan(
+                                cursor=node_cursors[node.name], match=clean_pattern, count=per_node_batch, target_nodes=node
+                            )
+                            if isinstance(new_cursor, dict):
+                                node_cursor = int(new_cursor.get(node.name, 0))
+                            else:
+                                node_cursor = int(new_cursor)
+                            node_cursors[node.name] = node_cursor
+                            added_from_node = 0
+                            if keys:
+                                for k in keys:
+                                    if isinstance(k, bytes):
+                                        k = k.decode("utf-8", errors="replace")
+                                    if k not in seen:
+                                        seen.add(k)
+                                        if added_from_node < per_node_cap and len(sampled_keys) < target_limit:
+                                            sampled_keys.append(k)
+                                            added_from_node += 1
+                                        else:
+                                            deferred_keys.append(k)
+                            if node_cursor != 0:
+                                next_active.append(node)
+                            await asyncio.sleep(0)
+                        except Exception as e:
+                            logger.warning(f"Memory analysis SCAN error on cluster node {node.name}: {e}")
+                            if node.name not in unreachable_nodes:
+                                unreachable_nodes.append(node.name)
+                    active_nodes = next_active
+                if len(sampled_keys) < target_limit and deferred_keys:
+                    sampled_keys.extend(deferred_keys[: target_limit - len(sampled_keys)])
+                if primaries and len(unreachable_nodes) == len(primaries):
+                    raise ConnectionError(f"All cluster primary nodes unreachable: {', '.join(unreachable_nodes)}")
+            else:
+                cursor_sample: Any = 0
+                max_iterations = 60
+                for _ in range(max_iterations):
+                    if len(sampled_keys) >= target_limit:
+                        break
+                    try:
+                        new_cursor, keys = await client.scan(cursor=cursor_sample, match=clean_pattern, count=scan_batch)
+                        if keys:
+                            for k in keys:
+                                if isinstance(k, bytes):
+                                    k = k.decode("utf-8", errors="replace")
+                                if k not in seen:
+                                    seen.add(k)
+                                    sampled_keys.append(k)
+                                    if len(sampled_keys) >= target_limit:
+                                        break
                         try:
                             if int(new_cursor) == 0:
                                 break
                             cursor_sample = int(new_cursor)
                         except Exception:
                             break
-                except Exception as e:
-                    logger.warning(f"Memory analysis SCAN stopped early: {e}")
-                    break
+                    except Exception as e:
+                        logger.warning(f"Memory analysis SCAN stopped early: {e}")
+                        break
 
         # Step 2: Concurrently query memory and metadata using Semaphore
         sem = asyncio.Semaphore(25)
@@ -2516,6 +2606,12 @@ class RedisManager:
 
         # Step 5: Intelligent bottleneck recommendations
         recommendations: List[str] = []
+
+        if unreachable_nodes:
+            recommendations.append(
+                f"⚠️ Partial Cluster Scan: {len(unreachable_nodes)} primary node(s) unreachable ({', '.join(unreachable_nodes)}). "
+                f"Memory profile reflects only healthy nodes."
+            )
 
         # Check for individual huge keys (> 500 KB)
         huge_keys = [k for k in top_bigkeys if k.memory_bytes > 500 * 1024]
